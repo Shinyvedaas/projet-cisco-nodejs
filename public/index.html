@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12161c">
+<title>Administration Switches Cisco — VLAN 99</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .doc-nav { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 24px; }
+  .doc-nav a { text-decoration:none; padding:6px 12px; border:1px solid rgba(255,255,255,0.18); border-radius:6px; color:inherit; font-size:0.9rem; }
+  .doc-nav a:hover { background:rgba(255,255,255,0.08); }
+  .status-bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); margin-bottom:20px; font-size:0.92rem; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#94a3b8; display:inline-block; }
+  .dot.ok { background:#22c55e; }
+  .dot.ko { background:#ef4444; }
+  .cmd-row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .copy-btn { padding:4px 10px; font-size:0.8rem; cursor:pointer; }
+</style>
+</head>
+<body>
+<header class="brand"><h1>Console Web — Switches Cisco (VLAN 99)</h1></header>
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<!-- Connexion -->
+<div id="loginCard">
+  <h2>Bienvenue</h2>
+  <p class="lead">Connectez-vous pour consulter ou gérer vos switchs.</p>
+  <div class="field"><label for="loginUser">Identifiant</label>
+    <input type="text" id="loginUser" placeholder="Identifiant (user ou admin)" autocomplete="username"></div>
+  <div class="field"><label for="loginPass">Mot de passe</label>
+    <input type="password" id="loginPass" placeholder="Mot de passe" autocomplete="current-password"></div>
+  <button id="loginBtn">Se connecter</button>
+  <div id="loginError" role="alert"></div>
+</div>
+
+<!-- Application -->
+<div id="app" class="hidden">
+  <div class="topbar">
+    <div class="who">
+      <span>Connecté : <strong id="currentUser"></strong></span>
+      <span id="roleBadge" class="badge"></span>
+    </div>
+    <div class="who">
+      <label for="targetSwitch" style="font-size:16px;font-weight:500">Switch à gérer</label>
+      <select id="targetSwitch">
+        <option value="sw1">SW1 (10.77.99.11)</option>
+        <option value="sw2">SW2 (10.77.99.12)</option>
+      </select>
+      <button class="ghost sm" id="logoutBtn">Déconnexion</button>
+    </div>
+  </div>
+
+  <!-- Résultat d'une consultation -->
+  <section class="view" id="v-result">
+    <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+    <h2 id="resTitle">Résultat</h2>
+    <p class="lead">Voici ce que le switch a répondu.</p>
+    <div class="card hidden" id="vlanCard">
+      <h3 id="vlanTitle">VLANs</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>VLAN</th><th>Nom</th><th>Statut</th><th>Ports associés</th></tr></thead>
+        <tbody id="vlanBody"></tbody>
+      </table></div>
+    </div>
+    <details class="tech" id="cliBox" open>
+      <summary>Détails techniques (Sortie CLI du Switch)</summary>
+      <pre id="consoleOutput">En attente d’une action…</pre>
+    </details>
+  </section>
+
+  <!-- Regarder un port -->
+  <section class="view" id="v-port">
+    <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+    <h2>Regarder un port précis</h2>
+    <p class="lead">Rien ne sera modifié : vous allez seulement lire sa configuration.</p>
+    <div class="field"><label for="readPort">Quel port ?</label>
+      <p class="hint">Le nom du port sur le switch, par exemple FastEthernet0/1.</p>
+      <div class="inline">
+        <input type="text" id="readPort" class="mono" placeholder="Ex: FastEthernet0/1" value="FastEthernet0/1">
+        <button data-read="port_config">Afficher ce port</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documentation (interne à #app) -->
+  <section class="view" id="v-docs">
+    <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+    <h2>Documentation &amp; Fonctionnement</h2>
+    <p class="lead">Guide d’utilisation, architecture réseau, sécurité, commandes d’exploitation et glossaire.</p>
+
+    <div class="status-bar">
+      <span class="dot ok"></span>
+      <span>Session active — API joignable derrière Nginx.</span>
+    </div>
+
+    <nav class="doc-nav" aria-label="Sommaire de la documentation">
+      <a href="#doc-arch">1. Architecture</a>
+      <a href="#doc-roles">2. Rôles</a>
+      <a href="#doc-api">3. API</a>
+      <a href="#doc-sec">4. Sécurité</a>
+      <a href="#doc-ops">5. PM2 &amp; Dépannage</a>
+      <a href="#doc-glossaire">6. Glossaire</a>
+    </nav>
+
+    <div class="card" id="doc-arch">
+      <h3>1. Architecture &amp; Flux réseau</h3>
+      <p class="hint">La console Web communique uniquement avec Nginx en HTTPS. Le backend Node.js écoute en local et pilote les switchs en SSH sur le VLAN 99.</p>
+      <details class="tech" open>
+        <summary>Schéma logique des flux</summary>
+        <pre>[Client / Navigateur]
+        │  HTTPS (Port 443)
+        ▼
+[Reverse Proxy Nginx]  (192.168.10.1 — server_tokens off)
+        │  HTTP interne (127.0.0.1:3000)
+        ▼
+[API Node.js / Express]  (PM2 — cisco-backend)
+  • Authentification &amp; Rôles (user / admin)
+  • Helmet + Rate-Limit (60 req/min)
+  • Validation Regex anti-injection SSH
+  • Secrets externalisés (.env — chmod 600)
+        │  SSH (Port 22 — VLAN 99 GESTION)
+        ▼
+[Switchs Cisco]  (SW1 : 10.77.99.11 | SW2 : 10.77.99.12)</pre>
+      </details>
+    </div>
+
+    <div class="card" id="doc-roles">
+      <h3>2. Rôles &amp; Droits d’accès</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>Rôle</th><th>Accès autorisés</th><th>Actions bloquées</th></tr></thead>
+        <tbody>
+          <tr><td><strong>user</strong> (lecture seule)</td><td>Consulter les ports, VLANs, table MAC et configuration d’un port.</td><td>Toutes les modifications (retourne <code>403 Forbidden</code>).</td></tr>
+          <tr><td><strong>admin</strong> (complet)</td><td>Lecture + modification des ports/VLANs, sauvegarde, export et journal d’audit.</td><td>Suppression des VLANs critiques <code>1</code> et <code>99</code>.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card" id="doc-api">
+      <h3>3. Référence de l’API</h3>
+      <p class="hint">Les routes protégées nécessitent les en-têtes HTTP <code>x-user</code> et <code>x-pass</code>.</p>
+      <div class="wrap"><table>
+        <thead><tr><th>Méthode</th><th>Route</th><th>Rôle</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST</code></td><td><code>/api/login</code></td><td>Public</td><td>Authentifie l’utilisateur et renvoie son rôle.</td></tr>
+          <tr><td><code>POST</code></td><td><code>/api/read</code></td><td>user / admin</td><td>Lecture : <code>interfaces</code>, <code>vlans</code>, <code>mac</code>, <code>port_config</code>.</td></tr>
+          <tr><td><code>POST</code></td><td><code>/api/write</code></td><td>admin</td><td>Modification : VLAN, Trunk, Port up/down, description, Port-Security, <code>write memory</code>.</td></tr>
+          <tr><td><code>GET</code></td><td><code>/api/logs</code></td><td>admin</td><td>Retourne les 100 dernières actions du journal d’audit.</td></tr>
+          <tr><td><code>POST</code></td><td><code>/api/export</code></td><td>admin</td><td>Exporte la configuration active (<code>running-config</code>) en <code>.txt</code>.</td></tr>
+        </tbody>
+      </table></div>
+      <details class="tech" style="margin-top:12px;">
+        <summary>Exemple de test <code>curl</code></summary>
+        <div class="cmd-row" style="margin-top:8px;">
+          <pre style="flex:1;margin:0;" id="curlCmd">curl -ik -X POST https://192.168.10.1/api/read -H "Content-Type: application/json" -H "x-user: user" -H "x-pass: VOTRE_MOT_DE_PASSE" -d '{"target":"sw1","type":"vlans"}'</pre>
+          <button class="ghost copy-btn" data-copy="curlCmd">Copier</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="doc-sec">
+      <h3>4. Sécurité &amp; Durcissement</h3>
+      <div class="act"><h3>Isolation &amp; En-têtes</h3>
+        <p class="hint">L’API écoute uniquement sur <code>127.0.0.1:3000</code>. La version Nginx est masquée, <code>X-Powered-By</code> est désactivé et <code>helmet</code> ajoute les en-têtes de protection.</p>
+      </div>
+      <div class="act"><h3>Anti-abus &amp; Anti-injection</h3>
+        <p class="hint"><code>express-rate-limit</code> bloque au-delà de <strong>60 requêtes/minute</strong> par IP. Les noms de ports, numéros de VLAN (1–4094) et descriptions sont filtrés par Regex avant l’envoi SSH.</p>
+      </div>
+      <div class="act"><h3>Gestion des secrets</h3>
+        <p class="hint">Aucun mot de passe n’est stocké dans <code>server.js</code>. Les identifiants sont lus depuis <code>/opt/cisco-admin/.env</code> (droits <code>chmod 600</code>).</p>
+      </div>
+    </div>
+
+    <div class="card" id="doc-ops">
+      <h3>5. Exploitation PM2 &amp; Dépannage</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>Action / Problème</th><th>Commande ou solution</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Voir l’état du backend</td><td><code id="c1">pm2 status</code></td><td><button class="ghost copy-btn" data-copy="c1">Copier</button></td></tr>
+          <tr><td>Consulter les logs</td><td><code id="c2">pm2 logs cisco-backend --lines 30</code></td><td><button class="ghost copy-btn" data-copy="c2">Copier</button></td></tr>
+          <tr><td>Redémarrer après modif <code>.env</code></td><td><code id="c3">pm2 restart cisco-backend --update-env</code></td><td><button class="ghost copy-btn" data-copy="c3">Copier</button></td></tr>
+          <tr><td>Erreur <code>502 Bad Gateway</code></td><td><code id="c4">pm2 start /opt/cisco-admin/server.js --name cisco-backend &amp;&amp; pm2 save</code></td><td><button class="ghost copy-btn" data-copy="c4">Copier</button></td></tr>
+          <tr><td>Erreur <code>401 Unauthorized</code></td><td colspan="2">Vérifier les variables dans <code>/opt/cisco-admin/.env</code> puis redémarrer PM2.</td></tr>
+          <tr><td>Erreur <code>500</code> SSH</td><td colspan="2">Vérifier <code>ping 10.77.99.11</code> et les identifiants <code>SSH_USER</code> / <code>SSH_PASS</code>.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card" id="doc-glossaire">
+      <h3>6. Glossaire rapide</h3>
+      <details class="tech" open>
+        <summary>Termes réseau utilisés dans la console</summary>
+        <div class="wrap" style="margin-top:8px;"><table>
+          <thead><tr><th>Terme</th><th>Définition simple</th></tr></thead>
+          <tbody>
+            <tr><td><strong>VLAN</strong></td><td>Réseau virtuel qui isole logiquement des groupes d’appareils sur un même switch.</td></tr>
+            <tr><td><strong>Access</strong></td><td>Port destiné à un seul appareil (PC, imprimante) appartenant à un unique VLAN.</td></tr>
+            <tr><td><strong>Trunk</strong></td><td>Lien entre deux switchs (ou un routeur) qui transporte plusieurs VLANs à la fois.</td></tr>
+            <tr><td><strong>Port-Security</strong></td><td>Protection qui limite le nombre d’adresses MAC autorisées sur un port (ici : 1).</td></tr>
+            <tr><td><strong>write memory</strong></td><td>Commande Cisco qui enregistre la configuration en cours dans la mémoire permanente du switch.</td></tr>
+          </tbody>
+        </table></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- Administration (affiché uniquement si role === 'admin') -->
+  <div id="adminPanel" class="hidden">
+    <section class="view" id="v-ports">
+      <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+      <h2>Modifier un port</h2>
+      <p class="lead">Choisissez d’abord le port, puis ce que vous voulez faire. Une confirmation vous sera demandée.</p>
+      <div class="field"><label for="portName">1. Quel port ?</label>
+        <p class="hint">Exemple : FastEthernet0/10. Évitez Fa0/1 et Fa0/24 : ils relient le serveur et l’autre switch.</p>
+        <input type="text" id="portName" class="mono" placeholder="Port (ex: FastEthernet0/1)" value="FastEthernet0/10"></div>
+      <p class="label" style="margin-bottom:8px">2. Que voulez-vous faire ?</p>
+      <div class="act"><h3>Allumer ou éteindre le port</h3>
+        <div class="inline"><button id="bUp">Allumer</button><button class="danger" id="bDown">Éteindre</button></div></div>
+      <div class="act"><h3>Le mettre dans un réseau (VLAN)</h3>
+        <p class="hint">Entrez le numéro du réseau, par exemple 10.</p>
+        <div class="inline"><input type="number" id="vlanId" class="mono" placeholder="VLAN (ex: 10)" value="10" min="1" max="4094">
+        <button id="bVlan">Affecter VLAN (Access)</button></div></div>
+      <div class="act"><h3>Lui donner un nom</h3>
+        <div class="inline"><input type="text" id="portDesc" placeholder="Description du port">
+        <button id="bDesc">Définir description</button></div></div>
+      <details class="more"><summary>Options avancées</summary>
+        <div class="act"><h3>Protéger le port (Port-Security)</h3>
+          <p class="hint">N’autorise qu’un seul appareil sur ce port.</p>
+          <div class="inline"><button id="bSec">Port-Security</button></div></div>
+        <div class="act"><h3>Mode Trunk</h3>
+          <p class="hint">Pour relier deux switchs. Indiquez les VLANs autorisés, séparés par des virgules.</p>
+          <div class="inline"><input type="text" id="trunkVlans" class="mono" placeholder="VLANs Trunk (ex: 10,20,99)">
+          <button id="bTrunk">Mode Trunk</button></div></div>
+      </details>
+    </section>
+
+    <section class="view" id="v-vlans">
+      <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+      <h2>Créer ou supprimer un réseau</h2>
+      <p class="lead">Un réseau (VLAN) sépare les appareils en groupes, par exemple « Compta » et « Invités ».</p>
+      <div class="field"><label for="newVlanId">Numéro du réseau</label>
+        <input type="number" id="newVlanId" class="mono" placeholder="ID VLAN" min="1" max="4094"></div>
+      <div class="field"><label for="newVlanName">Nom du réseau</label>
+        <p class="hint">Sans espace ni accent. Inutile pour supprimer.</p>
+        <input type="text" id="newVlanName" placeholder="Nom du VLAN"></div>
+      <div class="inline"><button id="bCreate">Créer VLAN</button><button class="danger" id="bDelete">Supprimer VLAN</button></div>
+    </section>
+
+    <section class="view" id="v-save">
+      <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+      <h2>Sauvegarder</h2>
+      <p class="lead">Sans enregistrement, les changements disparaissent quand le switch redémarre.</p>
+      <div class="act"><h3>Enregistrer dans le switch</h3>
+        <div class="inline"><button id="bSave">Sauvegarder (write memory)</button></div></div>
+      <div class="act"><h3>Télécharger une copie</h3>
+        <p class="hint">Un fichier texte avec toute la configuration, à garder en secours.</p>
+        <div class="inline"><button class="ghost" id="bExport">Exporter running-config (.txt)</button></div></div>
+    </section>
+
+    <section class="view" id="v-logs">
+      <button class="ghost back" data-go="home">← Retour à l’accueil</button>
+      <h2>Journal des actions</h2>
+      <p class="lead">Qui a fait quoi, et si cela a réussi.</p>
+      <p><button class="ghost sm" id="bLogs">Actualiser le journal</button></p>
+      <div class="wrap"><table>
+        <thead><tr><th>Date</th><th>Utilisateur</th><th>Rôle</th><th>Switch</th><th>Action</th><th>Statut</th></tr></thead>
+        <tbody id="logsBody"><tr><td colspan="6">Aucune entrée chargée.</td></tr></tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <!-- Accueil (placé après adminPanel pour masquer les cartes admin) -->
+  <section class="view on" id="v-home">
+    <h2>Que voulez-vous faire ?</h2>
+    <p class="lead">Choisissez une action. Rien n’est modifié sans votre confirmation.</p>
+    <div class="group">
+      <h3>Consulter</h3>
+      <p class="hint">Pour regarder, sans rien changer.</p>
+      <div class="tiles">
+        <button class="tile" data-read="interfaces"><b>Voir l’état des ports</b><span>Lesquels sont allumés ou éteints</span></button>
+        <button class="tile" data-read="vlans"><b>Voir les réseaux</b><span>La liste des VLANs et leurs ports</span></button>
+        <button class="tile" data-read="mac"><b>Voir les appareils connectés</b><span>Les adresses MAC vues par le switch</span></button>
+        <button class="tile" data-go="port"><b>Regarder un port précis</b><span>Sa configuration en détail</span></button>
+        <button class="tile" data-go="docs"><b>Documentation</b><span>Fonctionnement, API, sécurité et dépannage</span></button>
+      </div>
+    </div>
+    <div class="group admin-only">
+      <h3>Modifier</h3>
+      <p class="hint">Réservé aux administrateurs. Chaque changement demande une confirmation.</p>
+      <div class="tiles">
+        <button class="tile" data-go="ports"><b>Modifier un port</b><span>Allumer, éteindre, changer de réseau</span></button>
+        <button class="tile" data-go="vlans"><b>Créer ou supprimer un réseau</b><span>Gérer les VLANs</span></button>
+        <button class="tile" data-go="save"><b>Sauvegarder</b><span>Enregistrer ou télécharger la configuration</span></button>
+        <button class="tile" data-go="logs"><b>Voir l’historique</b><span>Qui a fait quoi, et quand</span></button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Confirmation de modification -->
+<dialog id="confirmDlg">
+  <div class="dlg">
+    <h3>Confirmation de modification</h3>
+    <div>Voulez-vous vraiment appliquer cette configuration sur <strong id="dlgSw"></strong> ?</div>
+    <dl id="dlgDetails"></dl>
+    <div id="dlgWarn" class="warn hidden"></div>
+    <div class="inline">
+      <button class="ghost" id="dlgNo">Annuler</button>
+      <button id="dlgYes">Confirmer et appliquer</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+let creds = { user: '', pass: '', role: '' };
+const $ = (id) => document.getElementById(id);
+const val = (id) => $(id).value.trim();
+const SWNAME = () => val('targetSwitch').toUpperCase();
+// Ports qui assurent l'accès à la gestion : à protéger
+const CRITICAL_PORTS = ['fastethernet0/1', 'fa0/1', 'fastethernet0/24', 'fa0/24'];
+const isCritical = (p) => CRITICAL_PORTS.includes((p || '').toLowerCase());
+
+const headers = () => ({ 'Content-Type': 'application/json', 'x-user': creds.user, 'x-pass': creds.pass });
+
+// ---------- Bandeaux ----------
+function toast(ok, title, msg) {
+  const d = document.createElement('div');
+  d.className = 'toast ' + (ok ? 'ok' : 'ko');
+  const b = document.createElement('b'); b.textContent = title;
+  d.appendChild(b);
+  if (msg) d.appendChild(document.createTextNode(msg));
+  $('toasts').appendChild(d);
+  setTimeout(() => d.remove(), ok ? 5000 : 8000);
+}
+const okT = (code, msg) => toast(true, `Succès (${code} OK)`, msg);
+const koT = (code, msg) => toast(false, code ? `Échec (${code})` : 'Échec', msg);
+
+// ---------- Appel API avec gestion des erreurs réseau ----------
+async function api(path, opts) {
+  try {
+    const res = await fetch(path, opts);
+    let data = null;
+    const type = res.headers.get('content-type') || '';
+    if (type.includes('application/json')) data = await res.json();
+    return { res, data };
+  } catch (e) {
+    koT(null, 'Serveur injoignable. Vérifiez Nginx et le service Node.js.');
+    return null;
+  }
+}
+
+// ---------- Confirmation ----------
+function confirmDlg(rows, warning) {
+  return new Promise((resolve) => {
+    const dl = $('dlgDetails');
+    dl.textContent = '';
+    rows.forEach(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      dl.append(dt, dd);
+    });
+    $('dlgSw').textContent = SWNAME();
+    const w = $('dlgWarn');
+    w.textContent = warning || '';
+    w.classList.toggle('hidden', !warning);
+    const dlg = $('confirmDlg');
+    const done = (r) => { dlg.close(); $('dlgYes').onclick = $('dlgNo').onclick = null; resolve(r); };
+    $('dlgYes').onclick = () => done(true);
+    $('dlgNo').onclick = () => done(false);
+    dlg.oncancel = () => resolve(false);
+    dlg.showModal();
+  });
+}
+
+// ---------- Connexion ----------
+async function login() {
+  $('loginError').textContent = '';
+  const pass = val('loginPass');
+  const r = await api('/api/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: val('loginUser'), password: pass })
+  });
+  if (!r) return;
+  if (!r.res.ok) {
+    const m = (r.data && r.data.error) || 'Connexion refusée.';
+    $('loginError').textContent = m;
+    koT(r.res.status, m);
+    return;
+  }
+  creds = { user: r.data.username, pass, role: r.data.role };
+  $('loginCard').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('currentUser').textContent = creds.user;
+  const badge = $('roleBadge');
+  const adm = creds.role === 'admin';
+  badge.textContent = adm ? 'Administrateur' : 'Utilisateur (lecture seule)';
+  badge.className = 'badge' + (adm ? ' admin' : '');
+  $('adminPanel').classList.toggle('hidden', !adm);
+  if (adm) loadLogs();
+}
+
+function logout() {
+  creds = { user: '', pass: '', role: '' };
+  $('app').classList.add('hidden');
+  $('loginCard').classList.remove('hidden');
+  $('loginPass').value = '';
+  $('consoleOutput').textContent = 'En attente d’une action…';
+  $('logsBody').innerHTML = '<tr><td colspan="6">Aucune entrée chargée.</td></tr>';
+  $('vlanBody').textContent = '';
+  $('vlanCard').classList.add('hidden');
+  $('adminPanel').classList.add('hidden');
+}
+
+// ---------- Lecture ----------
+async function readCmd(type) {
+  const out = $('consoleOutput');
+  out.textContent = 'Lecture en cours…';
+  const r = await api('/api/read', {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ target: val('targetSwitch'), type, port: val('readPort') })
+  });
+  if (!r) { out.textContent = 'Erreur réseau.'; return; }
+  const { res, data } = r;
+  if (res.ok && data && data.success) {
+    out.textContent = data.output;
+    if (type === 'vlans') renderVlans(data.output); else $('vlanCard').classList.add('hidden');
+    okT(res.status, `Lecture « ${type} » sur ${SWNAME()}.`);
+  } else {
+    const m = (data && data.error) || 'Erreur inconnue.';
+    out.textContent = `Erreur (${res.status}) : ${m}`;
+    koT(res.status, m);
+  }
+}
+
+// Transforme la sortie de "show vlan brief" en tableau (repli : texte brut)
+function renderVlans(text) {
+  const rows = [];
+  text.split(/\r?\n/).forEach((line) => {
+    const m = line.match(/^(\d{1,4})\s+(\S+)\s+(active|act\/unsup|suspended|act\/lshut)\s*(.*)$/);
+    if (m) { rows.push({ id: m[1], name: m[2], st: m[3], ports: m[4].trim() }); return; }
+    const c = line.match(/^\s{10,}(\S.*)$/); // ligne de suite : ports supplémentaires
+    if (c && rows.length) rows[rows.length - 1].ports += ' ' + c[1].trim();
+  });
+  const body = $('vlanBody');
+  body.textContent = '';
+  if (!rows.length) { $('vlanCard').classList.add('hidden'); return; }
+  rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    [r.id, r.name, r.st, r.ports || '—'].forEach((t) => {
+      const td = document.createElement('td'); td.textContent = t; tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  $('vlanTitle').textContent = `${SWNAME()} — VLANs`;
+  $('vlanCard').classList.remove('hidden');
+}
+
+// ---------- Écriture avec confirmation ----------
+async function writeCmd(action, payload, label, details, warning) {
+  const rows = [['Action', label], ...details];
+  if (!(await confirmDlg(rows, warning))) return;
+  const out = $('consoleOutput');
+  out.textContent = 'Exécution sur le switch…';
+  const r = await api('/api/write', {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ target: val('targetSwitch'), action, ...payload })
+  });
+  if (!r) { out.textContent = 'Erreur réseau.'; return; }
+  const { res, data } = r;
+  if (res.ok && data && data.success) {
+    out.textContent = data.output;
+    okT(res.status, `${label} appliqué sur ${SWNAME()}.`);
+  } else {
+    const m = (data && data.error) || 'Erreur inconnue.';
+    out.textContent = `Erreur (${res.status}) : ${m}`;
+    koT(res.status, m);
+  }
+  loadLogs();
+}
+
+// Avertissement si le port touché sert à la gestion
+const portWarn = (p, what) => isCritical(p)
+  ? `Attention : ${p} assure la liaison de gestion (VM ou SW2). ${what} peut couper l’accès au switch.` : '';
+
+function needPort() {
+  if (!val('portName')) { koT(400, 'Saisissez un port.'); return false; }
+  return true;
+}
+
+// ---------- Journal (sans injection HTML) ----------
+async function loadLogs() {
+  if (creds.role !== 'admin') return;
+  const r = await api('/api/logs', { headers: headers() });
+  if (!r || !r.res.ok || !r.data || !r.data.success) return;
+  const body = $('logsBody');
+  body.textContent = '';
+  if (!r.data.logs.length) { body.innerHTML = '<tr><td colspan="6">Journal vide.</td></tr>'; return; }
+  r.data.logs.forEach((l) => {
+    const tr = document.createElement('tr');
+    const st = String(l.status || '');
+    if (st.startsWith('REFUS')) tr.className = 'refus'; else if (st.startsWith('ERREUR')) tr.className = 'err';
+    [l.date, l.user, l.role, l.target, l.action, st].forEach((t) => {
+      const td = document.createElement('td'); td.textContent = t == null ? '' : String(t); tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+// ---------- Export ----------
+async function exportConfig() {
+  const sw = val('targetSwitch');
+  const r = await api('/api/export', { method: 'POST', headers: headers(), body: JSON.stringify({ target: sw }) });
+  if (!r) return;
+  if (!r.res.ok) { koT(r.res.status, (r.data && r.data.error) || 'Export impossible.'); return; }
+  const blob = await r.res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${sw}-running-config.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  okT(r.res.status, `Configuration de ${sw.toUpperCase()} exportée.`);
+  loadLogs();
+}
+
+// ---------- Branchements ----------
+$('loginBtn').onclick = login;
+['loginUser', 'loginPass'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); }));
+$('logoutBtn').onclick = logout;
+document.querySelectorAll('[data-read]').forEach((b) => b.onclick = () => readCmd(b.dataset.read));
+
+$('bVlan').onclick = () => { if (!needPort()) return;
+  writeCmd('access_vlan', { port: val('portName'), vlanId: val('vlanId') }, 'Affectation VLAN (Access)',
+    [['Port', val('portName')], ['VLAN', val('vlanId')]], portWarn(val('portName'), 'Passer ce port en Access')); };
+$('bUp').onclick = () => { if (!needPort()) return;
+  writeCmd('port_up', { port: val('portName') }, 'Activation du port', [['Port', val('portName')]]); };
+$('bDown').onclick = () => { if (!needPort()) return;
+  writeCmd('port_down', { port: val('portName') }, 'Désactivation du port', [['Port', val('portName')]],
+    portWarn(val('portName'), 'Désactiver ce port')); };
+$('bSec').onclick = () => { if (!needPort()) return;
+  writeCmd('port_security', { port: val('portName') }, 'Port-Security',
+    [['Port', val('portName')], ['MAC max.', '1'], ['Violation', 'restrict']]); };
+$('bDesc').onclick = () => { if (!needPort()) return;
+  writeCmd('port_desc', { port: val('portName'), description: val('portDesc') }, 'Description du port',
+    [['Port', val('portName')], ['Description', val('portDesc') || '(vide)']]); };
+$('bTrunk').onclick = () => { if (!needPort()) return;
+  writeCmd('trunk_port', { port: val('portName'), allowedVlans: val('trunkVlans') }, 'Mode Trunk',
+    [['Port', val('portName')], ['VLANs autorisés', val('trunkVlans') || 'tous']], portWarn(val('portName'), 'Modifier ce port')); };
+$('bCreate').onclick = () => {
+  if (!val('newVlanId') || !val('newVlanName')) { koT(400, 'Saisissez un ID et un nom de VLAN.'); return; }
+  writeCmd('create_vlan', { vlanId: val('newVlanId'), vlanName: val('newVlanName') }, 'Création de VLAN',
+    [['ID', val('newVlanId')], ['Nom', val('newVlanName')]]); };
+$('bDelete').onclick = () => {
+  if (!val('newVlanId')) { koT(400, 'Saisissez l’ID du VLAN à supprimer.'); return; }
+  writeCmd('delete_vlan', { vlanId: val('newVlanId') }, 'Suppression de VLAN', [['ID', val('newVlanId')]],
+    'Les ports de ce VLAN seront désactivés par IOS tant qu’ils ne sont pas réaffectés.'); };
+$('bSave').onclick = () => writeCmd('save_config', {}, 'Sauvegarde (write memory)', [['Cible', SWNAME()]]);
+$('bExport').onclick = exportConfig;
+$('bLogs').onclick = loadLogs;
+
+// Boutons Copier (dans la documentation)
+document.querySelectorAll('[data-copy]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const el = document.getElementById(btn.dataset.copy);
+    if (!el) return;
+    navigator.clipboard.writeText(el.textContent.trim()).then(() => {
+      const old = btn.textContent;
+      btn.textContent = 'Copié !';
+      setTimeout(() => btn.textContent = old, 1500);
+    });
+  });
+});
+</script>
+<!-- Navigation entre écrans (n'agit pas sur la logique ci-dessus) -->
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const titles = { interfaces: 'État des ports', vlans: 'Les réseaux (VLAN)', mac: 'Appareils connectés', port_config: 'Configuration du port' };
+  function go(name) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + name));
+    window.scrollTo(0, 0);
+    if (name === 'logs') $('bLogs').click();
+  }
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+  document.querySelectorAll('[data-read]').forEach((b) => b.addEventListener('click', () => {
+    $('resTitle').textContent = titles[b.dataset.read] || 'Résultat';
+    $('vlanCard').classList.add('hidden');
+    go('result');
+  }));
+  // Affiche le texte brut seulement s'il n'y a pas de tableau
+  new MutationObserver(() => { $('cliBox').open = $('vlanCard').classList.contains('hidden'); })
+    .observe($('consoleOutput'), { childList: true, characterData: true, subtree: true });
+  // Retour à l'accueil à chaque connexion
+  new MutationObserver(() => { if (!$('app').classList.contains('hidden')) go('home'); })
+    .observe($('app'), { attributes: true, attributeFilter: ['class'] });
+})();
+</script>
+</body>
+</html>

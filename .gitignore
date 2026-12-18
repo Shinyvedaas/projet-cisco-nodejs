@@ -1,0 +1,7 @@
+.env
+node_modules/
+audit.log
+*.key
+*.pem
+*.bak
+.DS_Store

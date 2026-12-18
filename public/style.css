@@ -1,0 +1,116 @@
+/* Console Cisco — pensée pour les débutants : peu de choix à la fois, grand texte, mots simples. Hors ligne. */
+:root{
+  color-scheme:dark;
+  --ink:#12161c; --panel:#1a2029; --raised:#222a35; --line:#2f3947;
+  --text:#f3efe6; --muted:#a8b1be;
+  --accent:#ffc857; --accent-ink:#2a1e00; --red:#ff7070;
+  --serif:"Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;padding:0 24px 56px;background:var(--ink);color:var(--text);font:18px/1.55 var(--ui)}
+.hidden{display:none!important}
+.brand,#app,#loginCard{width:100%;max-width:860px;margin-left:auto;margin-right:auto}
+.brand{padding:24px 0 8px}
+.brand h1{margin:0;font:500 15px var(--ui);color:var(--muted)}
+h2{margin:0 0 6px;font:600 34px/1.2 var(--serif);letter-spacing:-.01em}
+h3{margin:0 0 4px;font:600 22px/1.3 var(--serif)}
+.lead{margin:0 0 28px;color:var(--muted);font-size:18px}
+.view{display:none}.view.on{display:block}
+#app{display:flex;flex-direction:column;gap:22px}
+.topbar{order:-2}#v-home{order:-1}
+
+/* Barre du haut */
+.topbar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:16px;color:var(--muted)}
+.who{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.who strong{color:var(--text)}
+.badge{padding:3px 12px;border-radius:999px;font-size:14px;font-weight:600;color:var(--text);border:1px solid var(--line);background:var(--raised)}
+.badge.admin{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+
+/* Formulaires */
+.field{display:grid;gap:6px;margin-bottom:20px}
+label,.label{font-size:17px;font-weight:600}
+.hint{margin:0;color:var(--muted);font-size:15.5px}
+input,select{height:54px;min-width:0;padding:0 16px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;font:inherit;transition:border-color .15s}
+select{height:46px;font-size:16px}
+input::placeholder{color:#6d7787}
+input:hover,select:hover{border-color:#4a5668}
+input:focus,select:focus{outline:0;border-color:var(--accent)}
+.mono{font-family:var(--mono);font-size:17px}
+.inline{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.inline input{flex:1 1 220px}
+
+/* Boutons */
+button{min-height:54px;padding:0 26px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);font:700 17px var(--ui);cursor:pointer;transition:transform .12s,background .15s,border-color .15s}
+button:hover{background:#ffd679;transform:translateY(-1px)}
+button:active{transform:none}
+button:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.ghost,button.danger{background:transparent;border:2px solid var(--line);color:var(--text)}
+button.ghost:hover{background:var(--raised)}
+button.danger{border-color:rgba(255,112,112,.55);color:var(--red)}
+button.danger:hover{background:rgba(255,112,112,.12)}
+button.back{min-height:44px;margin-bottom:22px;padding:0 18px;font-size:16px}
+#loginBtn{width:100%;margin-top:4px}
+.sm{min-height:44px;padding:0 16px;font-size:15px}
+
+/* Connexion */
+#loginCard{max-width:460px;margin:auto;padding:8px 0}
+#loginError{min-height:24px;margin-top:12px;color:var(--red);font-size:16px}
+
+/* Accueil : grandes cartes d'action */
+.group{margin:0 0 34px}
+.group>h3{margin-bottom:4px}
+.group>.hint{margin-bottom:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+button.tile{display:block;width:100%;height:auto;min-height:110px;padding:20px 22px;text-align:left;background:var(--panel);border:2px solid var(--line);color:var(--text);border-radius:16px}
+button.tile:hover{background:var(--raised);border-color:var(--accent);transform:translateY(-2px)}
+.tile b{display:block;font:600 22px/1.25 var(--serif)}
+.tile span{display:block;margin-top:6px;color:var(--muted);font:400 16px/1.4 var(--ui)}
+#adminPanel.hidden~#v-home .admin-only{display:none}
+
+/* Actions d'un formulaire */
+.act{padding:22px 0;border-top:1px solid var(--line)}
+.act:first-of-type{border-top:0;padding-top:0}
+.act h3{font-size:20px}
+.act .inline,.act .hint+.inline{margin-top:12px}
+details.more{margin-top:8px;border-top:1px solid var(--line);padding-top:18px}
+summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:17px;padding:6px 0}
+details.more[open] summary{margin-bottom:10px}
+
+/* Tableaux */
+.wrap{max-height:420px;overflow:auto;border:2px solid var(--line);border-radius:14px;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:15.5px}
+th,td{padding:11px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--raised);color:var(--muted);font-weight:600}
+tbody tr:last-child td{border-bottom:0}
+td[colspan]{padding:26px;text-align:center;color:var(--muted)}
+tr.refus td{color:#ffb0b0;background:rgba(255,112,112,.1)}
+tr.err td{color:var(--accent)}
+#vlanBody td{font-family:var(--mono);font-size:15px}
+#vlanCard{margin-bottom:18px}
+#vlanCard h3{margin-bottom:12px}
+
+/* Détails techniques */
+details.tech{margin-top:6px}
+details.tech summary{color:var(--muted);font-weight:500;font-size:16px}
+pre{margin:10px 0 0;min-height:120px;max-height:460px;overflow:auto;resize:vertical;padding:16px 18px;background:#0d1014;color:#dfe9d6;border:2px solid var(--line);border-radius:12px;font:14px/1.6 var(--mono);scrollbar-width:thin}
+
+/* Bandeaux */
+#toasts{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;display:grid;gap:10px;width:min(560px,calc(100vw - 28px))}
+.toast{padding:16px 20px;background:#0d1014;border:2px solid var(--accent);border-radius:14px;font-size:17px;box-shadow:0 14px 40px rgba(0,0,0,.6);animation:up .2s ease-out}
+.toast b{display:block;color:var(--accent);font-size:18px}
+.toast.ko{border-color:var(--red)}.toast.ko b{color:var(--red)}
+@keyframes up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* Confirmation */
+dialog{width:calc(100vw - 32px);max-width:500px;padding:0;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+dialog::backdrop{background:rgba(6,8,12,.78)}
+.dlg{padding:28px}.dlg h3{font-size:26px;margin-bottom:10px}
+.dlg dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;padding:16px 18px;background:var(--ink);border-radius:12px;font-size:17px}
+.dlg dt{color:var(--muted)}.dlg dd{margin:0;font-weight:600;word-break:break-word}
+.warn{margin:14px 0;padding:12px 16px;background:rgba(255,112,112,.1);border-left:4px solid var(--red);border-radius:6px;color:#ffc0c0;font-size:16px}
+.dlg .inline{justify-content:flex-end;margin-top:22px}
+
+@media(max-width:560px){body{font-size:17px;padding:0 16px 48px}h2{font-size:29px}.inline button{width:100%}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}*{transition:none!important}}
